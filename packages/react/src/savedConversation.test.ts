@@ -12,6 +12,7 @@ import {
   readConversation, reopens, storedText, tabStorage, writeConversation,
 } from './savedConversation.ts';
 import type { SavedConversation } from './savedConversation.ts';
+import { attachedMessage, withinRequestBudget } from './transcriptBudget.ts';
 import { INTERRUPTED_RESULT } from './interruptedCalls.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
@@ -90,6 +91,26 @@ test('a kept conversation keeps each file\'s name and size without its data, and
   ] });
   assert.equal(kept.exchanges[0].length, 4, 'the instructions stay with the page');
   assert.doesNotMatch(JSON.stringify(kept), /base64/);
+});
+
+test('saved and trimmed history keep one note per PDF, even when two scans have the same name', () => {
+  const attachments = [cover, order, { ...order }];
+  const label = { type: 'file' as const, name: order.name, url: 'data:text/plain;base64,cGFnZQ==' };
+  const parts = [cover.part, label, cover.part, label, cover.part, label, cover.part];
+  const asked = attachedMessage({ text: 'Compare', attachments }, parts);
+  const answer: ChatMessage = { role: 'assistant', content: 'Done' };
+  const kept = keptConversation({
+    turns: [{ ...turn('Compare', 'Done'), attachments }], transcript: [system, asked, answer], starts: [1], busy: false,
+  });
+  const pdfNote = { type: 'text', text: '[order.pdf, a file the visitor attached earlier]' };
+  const expected = { role: 'user', content: [
+    { type: 'text', text: 'Compare' },
+    { type: 'text', text: '[An image the visitor attached earlier]' },
+    pdfNote, pdfNote,
+  ] };
+  assert.deepEqual(kept.exchanges[0][0], expected);
+  assert.deepEqual(withinRequestBudget([asked, answer], 0)[0], expected);
+  assert.deepEqual(asked.content, [{ type: 'text', text: 'Compare' }, ...parts]);
 });
 
 test('a failed turn stays out, and an answer still streaming as the page goes is kept as stopped', () => {

@@ -14,7 +14,7 @@ import {
   appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
 } from '@tensorpass/aiconnect';
 import type {
-  AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
+  AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState,
   ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
@@ -22,7 +22,7 @@ import { runApproval, withActivity } from './chatApproval.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
-import { withinRequestBudget } from './transcriptBudget.ts';
+import { attachedMessage, withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
 import type { AskedQuestion, ChatTurn, ToolActivity } from './useAiChat.ts';
@@ -247,8 +247,7 @@ async function askedMessage(
   if (unread) {
     updateTurn((turn) => ({ ...turn, unread }));
   }
-  const text: ContentPart[] = question.text ? [{ type: 'text', text: question.text }] : [];
-  return { role: 'user', content: [...text, ...parts] };
+  return attachedMessage(question, parts);
 }
 
 // What the model of the question reads, once the client knows it: an account signed in on the page looks it up in

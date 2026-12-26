@@ -1,9 +1,10 @@
 // A PDF for a model that does not read PDFs: pdf.js reads it in the page, its text goes as a text file
 // under the PDF's name, and each page without text, such as a scan, goes as an image when the model reads
-// images, as does a scan with a line of text over it. pdf.js loads only when such a PDF is sent (pdfModule.ts).
+// images, as does a scan with a line of text over it. Each image follows a label naming its PDF and page.
+// pdf.js loads only when such a PDF is sent (pdfModule.ts).
 
 import { encodeBase64Text } from '../chatContent.ts';
-import type { ContentPart, ImagePart } from '../types.ts';
+import type { ContentPart, FilePart, ImagePart } from '../types.ts';
 import { blobDataUrl, encodedImage, IMAGE_LONG_SIDE } from './imagePrep.ts';
 import { loadPdfJs } from './pdfModule.ts';
 
@@ -111,16 +112,26 @@ export interface ReadPdf {
   unread: number;
 }
 
-// `scansLength` is the count of characters the images of the scanned pages may take together.
-export async function readPdf(
-  file: Blob, name: string, readsImages: boolean, scansLength: number,
-): Promise<ReadPdf> {
+interface PdfOptions {
+  // Count PDFs from one in attachment order, so even two with the same name can be told apart.
+  documentNumber: number;
+  readsImages: boolean;
+  // The count of characters the images of the scanned pages may take together.
+  scansLength: number;
+}
+
+function textFile(name: string, text: string): FilePart {
+  return { type: 'file', name, url: `data:text/plain;base64,${encodeBase64Text(text)}` };
+}
+
+export async function readPdf(file: Blob, name: string, options: PdfOptions): Promise<ReadPdf> {
+  const { documentNumber, readsImages, scansLength } = options;
   const loading = await loadPdf(await file.arrayBuffer());
   const pdf = await loading.promise;
   const texts: string[] = [];
   const scans: number[] = [];
   const stampedScans: number[] = [];
-  const images: ImagePart[] = [];
+  const parts: ContentPart[] = [];
   let unread = Math.max(0, pdf.numPages - MAX_PAGES);
   try {
     for (let number = 1; number <= Math.min(pdf.numPages, MAX_PAGES); number += 1) {
@@ -139,13 +150,18 @@ export async function readPdf(
     }
     // A page without text reaches the model by its image alone, so it takes its place before a page whose text goes.
     const drawn = readsImages ? [...scans, ...stampedScans].slice(0, MAX_SCANNED_PAGES).sort((a, b) => a - b) : [];
-    images.push(...await scanImages(pdf, drawn, scansLength));
+    if (texts.length) {
+      parts.push(textFile(name, texts.join('\n\n')));
+    }
+    const images = await scanImages(pdf, drawn, scansLength);
+    for (const [index, image] of images.entries()) {
+      // Keep the label with the attachments, out of the words the visitor typed.
+      const label = `[Document ${documentNumber}, page ${drawn[index]} of ${pdf.numPages}]`;
+      parts.push(textFile(name, label), image);
+    }
     unread += scans.length + stampedScans.length - drawn.length;
   } finally {
     await loading.destroy();
   }
-  const text: ContentPart[] = texts.length
-    ? [{ type: 'file', name, url: `data:text/plain;base64,${encodeBase64Text(texts.join('\n\n'))}` }]
-    : [];
-  return { parts: [...text, ...images], unread };
+  return { parts, unread };
 }

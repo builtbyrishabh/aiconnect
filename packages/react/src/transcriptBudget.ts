@@ -4,6 +4,7 @@
 // the visitor had attached them.
 
 import type { ChatMessage, ContentPart, UserMessage } from '@tensorpass/aiconnect';
+import type { AskedQuestion } from './useAiChat.ts';
 
 export const REQUEST_BUDGET = 7_500_000;
 
@@ -22,9 +23,25 @@ function note(part: ContentPart): ContentPart {
   }
 }
 
-// The visitor's message with each attached file in place of a note naming it.
+// A single PDF can become many pairs of labels and images. Keep one note per original attachment for
+// history and trimmed requests, without putting those notes or the original files in the request.
+const attachmentNotes = new WeakMap<UserMessage, ContentPart[]>();
+
+export function attachedMessage({ text, attachments }: AskedQuestion, parts: ContentPart[]): UserMessage {
+  const typed: ContentPart[] = text ? [{ type: 'text', text }] : [];
+  const message: UserMessage = { role: 'user', content: [...typed, ...parts] };
+  if (parts.length > attachments.length) {
+    attachmentNotes.set(message, [...typed, ...attachments.map(({ part }) => note(part))]);
+  }
+  return message;
+}
+
+// The visitor's message with a note in place of each attached file.
 export function withoutAttachments(message: UserMessage): UserMessage {
-  return typeof message.content === 'string' ? message : { ...message, content: message.content.map(note) };
+  if (typeof message.content === 'string') {
+    return message;
+  }
+  return { ...message, content: attachmentNotes.get(message) ?? message.content.map(note) };
 }
 
 // The messages with the attachments of the oldest questions replaced by notes until the request fits. The

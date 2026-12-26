@@ -1,11 +1,11 @@
-// A scan with a line of text over it, as the model receives it. pdf.js reads PDFs written here, in its build for
-// Node.js; the drawing of a page needs a browser, so a stand-in takes its place.
+// Scanned pages, with or without a line of text over them, as the model receives them. pdf.js reads PDFs written here,
+// in its build for Node.js; the drawing of a page needs a browser, so a stand-in takes its place.
 
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { after, before, test } from 'node:test';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { decodeBase64Text } from '../chatContent.ts';
+import { fileText } from '../chatContent.ts';
 
 // The numbers of the pages drawn for the model, in the order it receives them.
 const drawn: number[] = [];
@@ -59,9 +59,11 @@ const STAMP = 'Case 1:26-cv-01234 Document 12 Filed 12/23/26';
 const stream = (entries: string, content: string) =>
   `<< ${entries} /Length ${content.length} >> stream\n${content}\nendstream`;
 
+type Page = [text: string, paint: string];
+
 // A PDF of pages of 600 by 800 points, each with its text at its foot and the drawing it makes with /Image, one grey
 // pixel, with /Mask, a mask of four, or with /Form, which paints that image on 600 by 800 points through its matrix.
-function pdf(...pages: [text: string, paint: string][]): File {
+function pdf(...pages: Page[]): File {
   const resources = '/Resources << /Font << /F 3 0 R >> /XObject << /Image 4 0 R /Mask 5 0 R /Form 6 0 R >> >>';
   const image = '/Type /XObject /Subtype /Image';
   const objects = [
@@ -85,7 +87,7 @@ async function sent(file: File, image = true) {
   drawn.length = 0;
   const attachment = await prepareAttachment(file, 'pdf', 'application/pdf');
   const { parts, unread } = await partsForModel([attachment], { image, pdf: false });
-  const texts = parts.flatMap((part) => (part.type === 'file' ? [decodeBase64Text(part.url.split(',')[1])] : []));
+  const texts = parts.flatMap((part) => (part.type === 'file' ? [fileText(part)] : []));
   return { text: texts.join(), images: parts.filter((part) => part.type === 'image').length, unread };
 }
 
@@ -93,7 +95,9 @@ const text = `[Page 1]\n${STAMP}`;
 const SCAN = '600 0 0 800 0 0 cm /Image Do';
 
 test('a scan with a line of text over it reaches the model as that text and as its image', async () => {
-  assert.deepEqual(await sent(pdf([STAMP, SCAN])), { text, images: 1, unread: 0 });
+  assert.deepEqual(await sentParts(pdf([STAMP, SCAN])), [
+    `filing.pdf: ${text}`, 'filing.pdf: [Document 1, page 1 of 1]', 'image',
+  ]);
 });
 
 test('a scan laid on its side, painted through a form, as a mask or inside the page is found as well', async () => {
@@ -113,7 +117,7 @@ test('a model without images is told of the stamped scan it did not see', async 
 });
 
 test('the scans without text keep their images when pages with a text over an image come before them', async () => {
-  const slides = Array.from({ length: 22 }, (): [string, string] => [STAMP, SCAN]);
+  const slides = Array.from({ length: 22 }, (): Page => [STAMP, SCAN]);
   const { images, unread } = await sent(pdf(...slides, ['', SCAN], ['', SCAN], ['', SCAN]));
   assert.deepEqual({ images, unread }, { images: 20, unread: 5 });
   assert.deepEqual(drawn, [...Array.from({ length: 17 }, (_, index) => index + 1), 23, 24, 25]);
@@ -125,4 +129,54 @@ test('a short page with a logo, and a full page of text over a background, go as
   const prose = Array.from({ length: 10 }, () => 'The parties agree to the terms below.').join(') Tj 0 12 Td (');
   const { images, unread } = await sent(pdf([prose, SCAN]));
   assert.deepEqual({ images, unread }, { images: 0, unread: 0 });
+});
+
+// Read each file part as its name and contents, leaving images in place.
+async function sentParts(...files: File[]) {
+  drawn.length = 0;
+  const attachments = await Promise.all(files.map((file) => prepareAttachment(file, 'pdf', 'application/pdf')));
+  const { parts } = await partsForModel(attachments, { image: true, pdf: false });
+  return parts.map((part) => part.type === 'file' ? `${part.name}: ${fileText(part)}` : part.type);
+}
+
+const scan: Page = ['', SCAN];
+
+test('moving a scan between two same-named PDFs changes which document and page its image belongs to', async () => {
+  assert.deepEqual(await sentParts(pdf(scan), pdf(scan, scan)), [
+    'filing.pdf: [Document 1, page 1 of 1]', 'image',
+    'filing.pdf: [Document 2, page 1 of 2]', 'image',
+    'filing.pdf: [Document 2, page 2 of 2]', 'image',
+  ]);
+  assert.deepEqual(await sentParts(pdf(scan, scan), pdf(scan)), [
+    'filing.pdf: [Document 1, page 1 of 2]', 'image',
+    'filing.pdf: [Document 1, page 2 of 2]', 'image',
+    'filing.pdf: [Document 2, page 1 of 1]', 'image',
+  ]);
+});
+
+test('scans keep their original page numbers on either side of a text page', async () => {
+  const typed = 'The terms of the lease follow.';
+  assert.deepEqual(await sentParts(pdf(scan, [typed, ''], scan)), [
+    `filing.pdf: [Page 2]\n${typed}`,
+    'filing.pdf: [Document 1, page 1 of 3]', 'image',
+    'filing.pdf: [Document 1, page 3 of 3]', 'image',
+  ]);
+});
+
+test('a text PDF before a scan counts toward the document number', async () => {
+  const typed = 'The terms of the lease follow.';
+  assert.deepEqual(await sentParts(pdf([typed, '']), pdf(scan)), [
+    `filing.pdf: [Page 1]\n${typed}`,
+    'filing.pdf: [Document 2, page 1 of 1]', 'image',
+  ]);
+});
+
+test('the image limit leaves the PDF page count intact and omits labels for unsent pages', async () => {
+  const parts = await sentParts(pdf(...Array<Page>(25).fill(scan)));
+  assert.equal(parts.length, 40);
+  assert.deepEqual(parts.slice(-2), ['filing.pdf: [Document 1, page 20 of 25]', 'image']);
+});
+
+test('a scanned PDF sends nothing to a model without images', async () => {
+  assert.deepEqual(await sent(pdf(scan), false), { text: '', images: 0, unread: 1 });
 });

@@ -113,11 +113,15 @@ export async function partsForModel(attachments: PreparedAttachment[], reads: Re
     .filter((attachment) => !drawnPdfs.includes(attachment) && (attachment.kind !== 'image' || reads.image))
     .reduce((sum, { part }) => sum + part.url.length, 0);
   const scansLength = (QUESTION_LENGTH - wholeLength) / drawnPdfs.length;
+  let documentNumber = 0;
   for (const attachment of attachments) {
     if (attachment.kind === 'image' && !reads.image) {
       unread += 1;
     } else if (attachment.kind === 'pdf' && !reads.pdf && attachment.source) {
-      const pdf = await readPdf(attachment.source, attachment.name, reads.image, scansLength);
+      documentNumber += 1;
+      const pdf = await readPdf(attachment.source, attachment.name, {
+        documentNumber, readsImages: reads.image, scansLength,
+      });
       parts.push(...pdf.parts);
       unread += pdf.unread;
     } else {
