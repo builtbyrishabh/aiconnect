@@ -10,7 +10,7 @@
 // the same origin and no other. Where the browser blocks the popup, the page itself goes to the sign in
 // and comes back to finish it, its pending sign in kept in the tab's sessionStorage.
 
-import { androidBrowserOf } from '../walletRoute.ts';
+import { androidBrowserOf, isIosWebView } from '../walletRoute.ts';
 import { visitorSignals } from '../visitorBrowser.ts';
 import type { WebAccountId } from './webAccountStore.ts';
 
@@ -98,11 +98,12 @@ export function withAnswer(address: string, answer: SignInResult): string {
 // An app that turns multiple windows on, as Flutter's webview_flutter does for every WebView it creates,
 // answers `window.open` with a new window whose first address its `onCreateWindow` loads in the page's own
 // WebView. The sign in then replaces the page, whose `pagehide` cancels it, and the code that comes back is
-// dropped. No app's WebView keeps a popup beside the page, so an Android WebView signs in through the page
-// itself and opens no window.
+// dropped. On an iPhone, webview_flutter and react-native-webview by default load the new window's address in the
+// page's own view too: `window.open` returns null, and `about:blank` replaces the page or the sign in it left for.
+// So a web view signs in through the page itself and opens no window.
 export function openSignInWindow(): Window | null {
   const signals = visitorSignals();
-  if (signals && androidBrowserOf(signals.userAgent, signals.platform) === 'webview') {
+  if (signals && (androidBrowserOf(signals.userAgent, signals.platform) === 'webview' || isIosWebView(signals))) {
     return null;
   }
   const opened = window.open('', WINDOW_NAME, WINDOW_FEATURES);

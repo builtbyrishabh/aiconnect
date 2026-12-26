@@ -97,6 +97,17 @@ export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false):
 }
 
 /**
+ * `isIosWebView` tells from the user agent whether the page seems to run in a web view inside an iPhone or iPad app:
+ * it carries neither the `Version/` of Safari nor a name of `OTHER_IOS_BROWSER`. The trade off: an app that sends
+ * Safari's user agent passes for a browser, and a home screen web app or a browser missing from that list passes for
+ * a web view.
+ */
+export function isIosWebView({ userAgent, touchPoints, brave }: BrowserSignals): boolean {
+  return iosBrowserOf(userAgent, touchPoints) !== null && !brave && !/\bVersion\//.test(userAgent)
+    && !OTHER_IOS_BROWSER.test(userAgent);
+}
+
+/**
  * `walletAppLink` returns the address that opens the page in the AI Wallet app. When the app is missing, the
  * same address opens the page on tensorpass.app.
  */
