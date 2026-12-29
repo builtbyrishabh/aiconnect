@@ -76,6 +76,9 @@ function androidRoute(android: AndroidBrowser): WalletRoute {
 interface IosBrowser {
   safari: boolean;
   version: number;
+  // Whether the page runs in a web view inside an iPhone or iPad app, such as one built with webview_flutter or
+  // react-native-webview, or the in-app browser of Instagram or Facebook.
+  webView: boolean;
 }
 
 /**
@@ -84,7 +87,10 @@ interface IosBrowser {
  * point. On any other device the function returns null. A Mac's user agent carries a frozen `Mac OS X 10_15_7`
  * and no iPadOS version, so the function gives such an iPad the version 0. `brave` is Brave's own
  * `navigator.brave`. When it is true, the function reports a browser other than Safari, since Brave's masked
- * user agent, a debug override, is Safari's exact one.
+ * user agent, a debug override, is Safari's exact one. `webView` is true for a user agent with neither the
+ * `Version/` of Safari nor a name of `OTHER_IOS_BROWSER`, as the system's web view sends by default. An app that sends
+ * Safari's user agent reads as a browser, and so does a Home Screen web app, which sends Safari's. A browser missing
+ * from that list that sends no `Version/` reads as a web view.
  */
 export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false): IosBrowser | null {
   const ipadAsMac = MAC.test(userAgent) && touchPoints > 1;
@@ -92,19 +98,10 @@ export function iosBrowserOf(userAgent: string, touchPoints = 0, brave = false):
     return null;
   }
   const version = ipadAsMac ? 0 : Number(IOS_VERSION.exec(userAgent)?.[1] ?? 0);
-  const safari = !brave && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent) && !OTHER_IOS_BROWSER.test(userAgent);
-  return { safari, version };
-}
-
-/**
- * `isIosWebView` tells from the user agent whether the page seems to run in a web view inside an iPhone or iPad app:
- * it carries neither the `Version/` of Safari nor a name of `OTHER_IOS_BROWSER`. The trade off: an app that sends
- * Safari's user agent passes for a browser, and a home screen web app or a browser missing from that list passes for
- * a web view.
- */
-export function isIosWebView({ userAgent, touchPoints, brave }: BrowserSignals): boolean {
-  return iosBrowserOf(userAgent, touchPoints) !== null && !brave && !/\bVersion\//.test(userAgent)
-    && !OTHER_IOS_BROWSER.test(userAgent);
+  const otherBrowser = brave || OTHER_IOS_BROWSER.test(userAgent);
+  const safari = !otherBrowser && /\bVersion\/[\d.]+.*\bSafari\//.test(userAgent);
+  const webView = !otherBrowser && !/\bVersion\//.test(userAgent);
+  return { safari, version, webView };
 }
 
 /**

@@ -11,7 +11,7 @@
 // and comes back to finish it, its pending sign in kept in the tab's sessionStorage.
 
 import { againForFirstSeconds } from '../againForFirstSeconds.ts';
-import { androidBrowserOf, isIosWebView } from '../walletRoute.ts';
+import { androidBrowserOf, iosBrowserOf } from '../walletRoute.ts';
 import { visitorSignals } from '../visitorBrowser.ts';
 import type { WebAccountId } from './webAccountStore.ts';
 
@@ -104,7 +104,9 @@ export function withAnswer(address: string, answer: SignInResult): string {
 // So a web view signs in through the page itself and opens no window.
 export function openSignInWindow(): Window | null {
   const signals = visitorSignals();
-  if (signals && (androidBrowserOf(signals.userAgent, signals.platform) === 'webview' || isIosWebView(signals))) {
+  const webView = signals && (androidBrowserOf(signals.userAgent, signals.platform) === 'webview'
+    || iosBrowserOf(signals.userAgent, signals.touchPoints, signals.brave)?.webView);
+  if (webView) {
     return null;
   }
   const opened = window.open('', WINDOW_NAME, WINDOW_FEATURES);
